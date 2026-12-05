@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Trắc nghiệm Offline + AI</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="app-header">
+    <div class="container header-inner">
+      <h1 class="app-title">Trắc nghiệm Offline + AI</h1>
+      <div id="quota-widget" class="quota-widget" title="Tổng token ước tính hôm nay: 0">
+        <div class="quota-top">
+          <span id="quota-text" class="quota-text">AI hôm nay: đã dùng 0 lượt</span>
+          <button type="button" id="reset-quota-btn" class="btn btn-secondary btn-xs">Đặt lại bộ đếm</button>
+        </div>
+        <div id="quota-bar-track" class="quota-bar-track hidden">
+          <div id="quota-bar-fill" class="quota-bar-fill quota-green" style="width: 0%"></div>
+        </div>
+        <div class="quota-disclaimer">Ước tính từ app này, không phải số liệu chính thức từ Google</div>
+      </div>
+      <button type="button" id="open-settings-btn" class="btn btn-secondary">Cài đặt</button>
+    </div>
+    <nav class="app-nav" aria-label="Điều hướng chính">
+      <div class="container nav-inner">
+        <button type="button" class="nav-btn active" data-nav="home">Trang chủ</button>
+        <button type="button" class="nav-btn" data-nav="import">Nhập bài</button>
+        <button type="button" class="nav-btn" data-nav="manage">Quản lý</button>
+        <button type="button" class="nav-btn" data-nav="backup">Backup</button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="container main-content">
+    <!-- Trang chủ -->
+    <section id="home-screen">
+      <div class="home-header">
+        <h2 class="section-title" style="margin: 0;">Danh sách bài trắc nghiệm</h2>
+        <button type="button" id="go-import-btn" class="btn btn-primary">+ Nhập bài mới</button>
+      </div>
+      <div id="home-folders-list" class="home-folders-list"></div>
+    </section>
+
+    <!-- Màn hình nhập bài -->
+    <section id="input-screen" class="card hidden">
+      <div class="section-header-row">
+        <h2 class="section-title" style="margin: 0;">Nhập nội dung câu hỏi từ LMS</h2>
+        <button type="button" id="import-home-btn" class="btn btn-secondary btn-sm">← Trang chủ</button>
+      </div>
+
+      <div class="form-group">
+        <label for="raw-input" class="form-label">Dán nội dung câu hỏi và đáp án</label>
+        <textarea
+          id="raw-input"
+          class="textarea-large"
+          rows="12"
+          placeholder="Dán các câu hỏi trắc nghiệm copy từ LMS vào đây...&#10;&#10;Ví dụ:&#10;Câu 1: Thủ đô của Việt Nam là gì?&#10;a. Hà Nội&#10;b. TP. Hồ Chí Minh&#10;c. Đà Nẵng&#10;d. Huế"
+        ></textarea>
+      </div>
+
+      <div class="form-row">
+        <div class="form-group">
+          <label for="folder-select" class="form-label">Thư mục</label>
+          <select id="folder-select" class="form-control"></select>
+        </div>
+
+        <div class="form-group">
+          <span class="form-label">Đích lưu</span>
+          <div class="radio-inline-group">
+            <label class="radio-label">
+              <input type="radio" name="save-mode" id="mode-new" value="new" checked>
+              <span>Tạo bài mới</span>
+            </label>
+            <label class="radio-label">
+              <input type="radio" name="save-mode" id="mode-existing" value="existing">
+              <span>Thêm vào bài đã có</span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div id="new-exam-group" class="form-group">
+        <label for="new-exam-title" class="form-label">Tên bài mới</label>
+        <input type="text" id="new-exam-title" class="form-control" placeholder="Ví dụ: Ôn tập Chương 1">
+      </div>
+
+      <div id="existing-exam-group" class="form-group hidden">
+        <label for="existing-exam-select" class="form-label">Chọn bài đã có trong thư mục</label>
+        <select id="existing-exam-select" class="form-control"></select>
+      </div>
+
+      <div id="input-error" class="alert alert-error hidden" role="alert"></div>
+
+      <div class="form-actions">
+        <button type="button" id="parse-btn" class="btn btn-primary">Phân tích</button>
+      </div>
+    </section>
+
+    <!-- Màn hình xem trước -->
+    <section id="preview-screen" class="hidden">
+      <div class="card preview-toolbar">
+        <div class="preview-toolbar-left">
+          <button type="button" id="preview-home-btn" class="btn btn-secondary">← Trang chủ</button>
+          <button type="button" id="back-btn" class="btn btn-secondary">← Nhập lại</button>
+          <div id="preview-meta" class="preview-meta"></div>
+        </div>
+        <div class="preview-toolbar-right">
+          <span id="answered-counter" class="answered-counter"></span>
+          <button type="button" id="open-answers-btn" class="btn btn-secondary">Mở bảng đáp án</button>
+          <button type="button" id="save-btn" class="btn btn-primary" disabled>Lưu</button>
+        </div>
+      </div>
+
+      <div id="save-banner" class="alert alert-success hidden" role="status"></div>
+      <div id="warnings-box" class="alert alert-warning hidden" role="alert"></div>
+
+      <div id="questions-list" class="questions-list"></div>
+    </section>
+
+    <!-- Màn hình làm bài -->
+    <section id="quiz-screen" class="hidden">
+      <div class="card quiz-sticky-bar">
+        <div class="quiz-bar-left">
+          <button type="button" id="quiz-home-btn" class="btn btn-secondary btn-sm">← Trang chủ</button>
+          <h2 id="quiz-title" class="quiz-title"></h2>
+        </div>
+        <div class="quiz-bar-right">
+          <span id="quiz-counter" class="answered-counter">Đã trả lời: 0/0</span>
+          <button type="button" id="submit-quiz-btn" class="btn btn-primary">Nộp bài</button>
+        </div>
+      </div>
+      <div id="quiz-questions-list" class="questions-list"></div>
+    </section>
+
+    <!-- Màn hình kết quả -->
+    <section id="result-screen" class="hidden">
+      <div class="card result-summary-card">
+        <div class="result-summary-top">
+          <div>
+            <h2 id="result-title" class="section-title" style="margin-bottom: 4px;"></h2>
+            <div id="result-score" class="result-score">0.00 / 10</div>
+            <div id="result-stats" class="result-stats"></div>
+          </div>
+          <div class="result-actions">
+            <button type="button" id="retry-quiz-btn" class="btn btn-primary">Làm lại</button>
+            <button type="button" id="result-home-btn" class="btn btn-secondary">Về trang chủ</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="result-filters" id="result-filters">
+        <button type="button" class="filter-btn active" data-filter="all">Tất cả</button>
+        <button type="button" class="filter-btn" data-filter="wrong">Chỉ câu sai</button>
+        <button type="button" class="filter-btn" data-filter="unanswered">Chỉ câu chưa làm</button>
+      </div>
+
+      <div id="result-questions-list" class="questions-list"></div>
+    </section>
+
+    <!-- Màn hình Quản lý -->
+    <section id="manage-screen" class="hidden">
+      <div class="card manage-top-card">
+        <h2 class="section-title">Quản lý thư mục và bài thi</h2>
+        <div class="input-with-btn">
+          <input type="text" id="new-folder-name" class="form-control" placeholder="Tên thư mục mới...">
+          <button type="button" id="create-folder-btn" class="btn btn-primary">Tạo thư mục</button>
+        </div>
+      </div>
+
+      <div id="manage-feedback" class="alert hidden" role="status"></div>
+      <div id="manage-folders-list" class="home-folders-list"></div>
+    </section>
+
+    <!-- Màn hình Sửa câu hỏi trong bài -->
+    <section id="edit-exam-screen" class="hidden">
+      <div class="card preview-toolbar">
+        <div class="preview-toolbar-left">
+          <button type="button" id="edit-back-manage-btn" class="btn btn-secondary">← Quay lại Quản lý</button>
+          <h2 id="edit-exam-title" class="quiz-title"></h2>
+        </div>
+      </div>
+      <p class="alert alert-info">Lưu ý: khi sửa hoặc xoá câu hỏi, điểm lần làm gần nhất của bài này sẽ bị xoá.</p>
+      <div id="edit-exam-feedback" class="alert hidden" role="status"></div>
+      <div id="edit-questions-list" class="questions-list"></div>
+    </section>
+
+    <!-- Màn hình Backup -->
+    <section id="backup-screen" class="hidden">
+      <div class="card" style="margin-bottom: 16px;">
+        <h2 class="section-title">Xuất dữ liệu</h2>
+        <p class="settings-note" style="margin-bottom: 14px;">
+          Tải xuống file JSON chứa toàn bộ thư mục, bài thi, câu hỏi và kết quả làm bài.
+          File xuất ra tuyệt đối không chứa API key hay cài đặt cá nhân.
+        </p>
+        <button type="button" id="export-backup-btn" class="btn btn-primary">Xuất dữ liệu (JSON)</button>
+      </div>
+
+      <div class="card">
+        <h2 class="section-title">Nhập dữ liệu</h2>
+        <div class="form-group">
+          <label for="import-backup-file" class="form-label">Chọn file backup (.json)</label>
+          <input type="file" id="import-backup-file" class="form-control" accept=".json,application/json">
+        </div>
+        <div class="form-group">
+          <span class="form-label">Chế độ nhập</span>
+          <div class="radio-inline-group">
+            <label class="radio-label">
+              <input type="radio" name="import-mode" id="import-mode-merge" value="merge" checked>
+              <span>Gộp thêm (bỏ qua bài trùng ID)</span>
+            </label>
+            <label class="radio-label">
+              <input type="radio" name="import-mode" id="import-mode-overwrite" value="overwrite">
+              <span>Ghi đè toàn bộ</span>
+            </label>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="button" id="import-backup-btn" class="btn btn-primary">Nhập dữ liệu</button>
+        </div>
+        <div id="backup-feedback" class="alert hidden" style="margin-top: 14px;" role="status"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Popup Đáp án -->
+  <div id="answers-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="answers-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="answers-modal-title" class="modal-title">Đáp án</h3>
+        <button type="button" id="close-answers-x" class="modal-close" aria-label="Đóng">&times;</button>
+      </div>
+      <div class="modal-body">
+        <div class="ai-solve-box">
+          <button type="button" id="solve-ai-btn" class="btn btn-primary btn-large">Giải bằng AI</button>
+          <p id="ai-progress" class="ai-progress hidden"></p>
+          <div id="ai-result" class="ai-result hidden"></div>
+        </div>
+
+        <div class="manual-section">
+          <button type="button" id="toggle-manual-btn" class="link-btn" aria-expanded="false">
+            Nhập đáp án thủ công ▾
+          </button>
+
+          <div id="manual-panel" class="manual-panel hidden">
+            <div class="manual-copy-row">
+              <button type="button" id="copy-questions-btn" class="btn btn-secondary btn-sm">Sao chép câu hỏi</button>
+              <span id="copy-status" class="copy-status"></span>
+            </div>
+            <div class="form-group">
+              <label for="manual-answers-input" class="form-label">Dán bảng đáp án</label>
+              <textarea
+                id="manual-answers-input"
+                class="textarea-small"
+                rows="4"
+                placeholder="Ví dụ: 1-a, 2-c, 3-b hoặc mỗi dòng một câu (1. a, Câu 2: c)"
+              ></textarea>
+            </div>
+            <div class="manual-actions">
+              <button type="button" id="apply-manual-btn" class="btn btn-secondary">Áp dụng</button>
+            </div>
+            <div id="manual-feedback" class="manual-feedback hidden"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="close-answers-btn" class="btn btn-secondary">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Popup Cài đặt -->
+  <div id="settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-header">
+        <h3 id="settings-modal-title" class="modal-title">Cài đặt</h3>
+        <button type="button" id="close-settings-x" class="modal-close" aria-label="Đóng">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p id="settings-hint" class="alert alert-info hidden"></p>
+
+        <div class="form-group">
+          <label for="settings-api-key" class="form-label">Gemini API Key</label>
+          <div id="settings-saved-key-display" class="settings-note" style="margin-bottom: 6px;"></div>
+          <div class="input-with-btn">
+            <input type="password" id="settings-api-key" class="form-control" placeholder="Nhập key mới để thay thế" autocomplete="off">
+            <button type="button" id="toggle-key-btn" class="btn btn-secondary btn-sm">Hiện</button>
+            <button type="button" id="clear-key-btn" class="btn btn-secondary btn-sm">Xoá key</button>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="settings-model" class="form-label">Tên model</label>
+          <input type="text" id="settings-model" class="form-control" placeholder="gemini-flash-latest">
+        </div>
+
+        <div class="form-row">
+          <div class="form-group">
+            <label for="settings-daily-limit" class="form-label">Giới hạn lượt gọi mỗi ngày</label>
+            <input type="number" id="settings-daily-limit" class="form-control" min="1" step="1" placeholder="Để trống = không hiện %">
+          </div>
+          <div class="form-group">
+            <label for="settings-reset-tz" class="form-label">Giờ reset quota (nửa đêm theo múi giờ)</label>
+            <select id="settings-reset-tz" class="form-control">
+              <option value="America/Los_Angeles">America/Los_Angeles (mặc định)</option>
+              <option value="Asia/Ho_Chi_Minh">Asia/Ho_Chi_Minh (Việt Nam)</option>
+              <option value="UTC">UTC</option>
+              <option value="Asia/Tokyo">Asia/Tokyo</option>
+              <option value="Europe/London">Europe/London</option>
+            </select>
+          </div>
+        </div>
+
+        <p class="settings-note">
+          Hãy kiểm tra giới hạn và giờ reset thực tế trong Google AI Studio.
+        </p>
+
+        <div class="test-key-row">
+          <button type="button" id="test-key-btn" class="btn btn-secondary btn-sm">Kiểm tra key</button>
+          <span id="test-key-result" class="test-key-result hidden"></span>
+        </div>
+
+        <p class="settings-note">
+          Key chỉ lưu trong trình duyệt của bạn. Đừng chia sẻ file hoặc đưa lên nơi công khai nếu có key.
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Lấy API key tại Google AI Studio</a>
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="cancel-settings-btn" class="btn btn-secondary">Đóng</button>
+        <button type="button" id="save-settings-btn" class="btn btn-primary">Lưu</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/storage.js"></script>
+  <script src="js/parser.js"></script>
+  <script src="js/answers.js"></script>
+  <script src="js/ai.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
