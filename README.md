@@ -6,7 +6,6 @@ Web app tĩnh giúp dán câu hỏi trắc nghiệm từ LMS, tách câu hỏi/�
 
 1. Tải hoặc clone thư mục dự án.
 2. Bấm đúp file `index.html` để mở trực tiếp trong trình duyệt (không cần cài đặt, không cần server).
-3. Để chạy kiểm thử bộ phân tích câu hỏi và đáp án, mở đúp file `tests.html` trong trình duyệt.
 
 ## Cách lấy và nhập Gemini API Key
 
