@@ -593,6 +593,24 @@
     return exam;
   }
 
+  function updateAllExamQuestions(examId, updatedQuestions) {
+    var exams = getExams();
+    var exam = null;
+    for (var i = 0; i < exams.length; i++) {
+      if (exams[i].id === examId) {
+        exam = exams[i];
+        break;
+      }
+    }
+    if (!exam) {
+      throw new Error("Không tìm thấy bài thi.");
+    }
+    exam.questions = (updatedQuestions || []).map(sanitizeQuestionForSave);
+    writeJson(KEYS.EXAMS, exams);
+    clearLatestResult(examId);
+    return exam;
+  }
+
   function exportBackupData() {
     var rawResults = readJson(KEYS.RESULTS, {});
     var cleanResults = rawResults && typeof rawResults === "object" && !Array.isArray(rawResults) ? rawResults : {};
@@ -785,6 +803,7 @@
     deleteExamQuestion: deleteExamQuestion,
     addQuestionToExam: addQuestionToExam,
     replaceExamQuestionsText: replaceExamQuestionsText,
+    updateAllExamQuestions: updateAllExamQuestions,
     getLatestResult: getLatestResult,
     saveLatestResult: saveLatestResult,
     clearLatestResult: clearLatestResult,

@@ -61,6 +61,7 @@
     els.editBackManageBtn = byId("edit-back-manage-btn");
     els.editCheckJunkBtn = byId("edit-check-junk-btn");
     els.addNewQuestionBtn = byId("add-new-question-btn");
+    els.editSaveAllBtn = byId("edit-save-all-btn");
     els.editExamTitle = byId("edit-exam-title");
     els.editExamFeedback = byId("edit-exam-feedback");
     els.editNewQuestionBox = byId("edit-new-question-box");
@@ -923,6 +924,7 @@
       });
     });
     els.addNewQuestionBtn.addEventListener("click", openNewQuestionDraft);
+    els.editSaveAllBtn.addEventListener("click", handleSaveAllEditedQuestions);
     els.exportBackupBtn.addEventListener("click", handleExportBackup);
     els.importBackupBtn.addEventListener("click", handleImportBackup);
 
@@ -1997,6 +1999,29 @@
     textInput.focus();
   }
 
+  function handleSaveAllEditedQuestions() {
+    if (!state.editingExamId || !Array.isArray(state.editQuestionCollectors)) return;
+    if (state.editQuestionCollectors.length === 0) return;
+
+    var updatedList = [];
+    for (var i = 0; i < state.editQuestionCollectors.length; i++) {
+      updatedList.push(state.editQuestionCollectors[i]());
+    }
+
+    try {
+      global.QuizStorage.updateAllExamQuestions(state.editingExamId, updatedList);
+      populateFolders();
+      showBanner(
+        els.editExamFeedback,
+        "Đã lưu toàn bộ " + updatedList.length + " câu hỏi (đã xoá điểm lần làm gần nhất).",
+        "alert-success"
+      );
+      global.scrollTo(0, 0);
+    } catch (err) {
+      showBanner(els.editExamFeedback, err.message, "alert-error");
+    }
+  }
+
   function renderEditExamQuestions() {
     var exam = global.QuizStorage.getExamById(state.editingExamId);
     if (!exam) {
@@ -2005,6 +2030,7 @@
       return;
     }
 
+    state.editQuestionCollectors = [];
     els.editExamTitle.textContent = "Sửa bài: " + exam.title + " (" + exam.questions.length + " câu)";
     els.editQuestionsList.innerHTML = "";
 
@@ -2045,6 +2071,16 @@
           q.options,
           q.correctKey
         );
+
+        state.editQuestionCollectors.push(function () {
+          var data = editor.getData();
+          return {
+            id: q.id,
+            text: textInput.value,
+            options: data.options,
+            correctKey: data.correctKey
+          };
+        });
 
         var actions = document.createElement("div");
         actions.className = "edit-question-actions";
