@@ -550,6 +550,32 @@
     return exam;
   }
 
+  function addQuestionToExam(examId, newQuestion) {
+    var exams = getExams();
+    var exam = null;
+    for (var i = 0; i < exams.length; i++) {
+      if (exams[i].id === examId) {
+        exam = exams[i];
+        break;
+      }
+    }
+    if (!exam) {
+      throw new Error("Không tìm thấy bài thi.");
+    }
+    if (!Array.isArray(exam.questions)) exam.questions = [];
+    var sanitized = sanitizeQuestionForSave(newQuestion);
+    if (!sanitized.text) {
+      throw new Error("Nội dung câu hỏi không được để trống.");
+    }
+    if (!Array.isArray(sanitized.options) || sanitized.options.length < 2) {
+      throw new Error("Câu hỏi cần ít nhất 2 lựa chọn đáp án.");
+    }
+    exam.questions.push(sanitized);
+    writeJson(KEYS.EXAMS, exams);
+    clearLatestResult(examId);
+    return exam;
+  }
+
   function exportBackupData() {
     var rawResults = readJson(KEYS.RESULTS, {});
     var cleanResults = rawResults && typeof rawResults === "object" && !Array.isArray(rawResults) ? rawResults : {};
@@ -740,6 +766,7 @@
     mergeExams: mergeExams,
     updateExamQuestion: updateExamQuestion,
     deleteExamQuestion: deleteExamQuestion,
+    addQuestionToExam: addQuestionToExam,
     getLatestResult: getLatestResult,
     saveLatestResult: saveLatestResult,
     clearLatestResult: clearLatestResult,

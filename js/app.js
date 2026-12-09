@@ -59,8 +59,10 @@
 
     els.editExamScreen = byId("edit-exam-screen");
     els.editBackManageBtn = byId("edit-back-manage-btn");
+    els.addNewQuestionBtn = byId("add-new-question-btn");
     els.editExamTitle = byId("edit-exam-title");
     els.editExamFeedback = byId("edit-exam-feedback");
+    els.editNewQuestionBox = byId("edit-new-question-box");
     els.editQuestionsList = byId("edit-questions-list");
 
     els.backupScreen = byId("backup-screen");
@@ -913,6 +915,7 @@
       renderManageScreen();
       showScreen(els.manageScreen, "manage");
     });
+    els.addNewQuestionBtn.addEventListener("click", openNewQuestionDraft);
     els.exportBackupBtn.addEventListener("click", handleExportBackup);
     els.importBackupBtn.addEventListener("click", handleImportBackup);
 
@@ -1720,8 +1723,210 @@
   function openEditExamScreen(examId) {
     state.editingExamId = examId;
     els.editExamFeedback.classList.add("hidden");
+    els.editNewQuestionBox.classList.add("hidden");
+    els.editNewQuestionBox.innerHTML = "";
     renderEditExamQuestions();
     showScreen(els.editExamScreen, "manage");
+  }
+
+  function createEditableOptionsEditor(optionsContainer, radioGroupName, initialOptions, initialCorrectKey) {
+    var workingOptions = (initialOptions || []).map(function (opt) {
+      return { key: opt.key, text: opt.text || "" };
+    });
+    if (workingOptions.length === 0) {
+      workingOptions = [
+        { key: "a", text: "" },
+        { key: "b", text: "" },
+        { key: "c", text: "" },
+        { key: "d", text: "" }
+      ];
+    }
+
+    var selectedOptionObj = null;
+    for (var i = 0; i < workingOptions.length; i++) {
+      if (workingOptions[i].key === initialCorrectKey) {
+        selectedOptionObj = workingOptions[i];
+        break;
+      }
+    }
+
+    function renderRows() {
+      optionsContainer.innerHTML = "";
+      for (var idx = 0; idx < workingOptions.length; idx++) {
+        workingOptions[idx].key = String.fromCharCode(97 + idx);
+        (function (optIdx, optObj) {
+          var optRow = document.createElement("div");
+          optRow.className = "edit-option-row";
+
+          var radio = document.createElement("input");
+          radio.type = "radio";
+          radio.name = radioGroupName;
+          radio.value = optObj.key;
+          radio.checked = selectedOptionObj === optObj;
+          radio.title = "Chọn làm đáp án đúng";
+          radio.addEventListener("change", function () {
+            selectedOptionObj = optObj;
+          });
+
+          var keySpan = document.createElement("span");
+          keySpan.className = "option-key";
+          keySpan.textContent = optObj.key + ".";
+
+          var input = document.createElement("input");
+          input.type = "text";
+          input.className = "form-control";
+          input.value = optObj.text;
+          input.placeholder = "Nội dung đáp án " + optObj.key + "...";
+          input.addEventListener("input", function () {
+            optObj.text = input.value;
+          });
+
+          var delOptBtn = document.createElement("button");
+          delOptBtn.type = "button";
+          delOptBtn.className = "btn btn-danger btn-xs";
+          delOptBtn.textContent = "Xoá";
+          delOptBtn.title = "Xoá lựa chọn này";
+          delOptBtn.addEventListener("click", function () {
+            if (workingOptions.length <= 2) {
+              showBanner(
+                els.editExamFeedback,
+                "Mỗi câu hỏi cần ít nhất 2 lựa chọn đáp án.",
+                "alert-error"
+              );
+              return;
+            }
+            if (selectedOptionObj === optObj) {
+              selectedOptionObj = null;
+            }
+            workingOptions.splice(optIdx, 1);
+            renderRows();
+          });
+
+          optRow.appendChild(radio);
+          optRow.appendChild(keySpan);
+          optRow.appendChild(input);
+          optRow.appendChild(delOptBtn);
+          optionsContainer.appendChild(optRow);
+        })(idx, workingOptions[idx]);
+      }
+    }
+
+    renderRows();
+
+    return {
+      addOption: function () {
+        if (workingOptions.length >= 10) {
+          showBanner(els.editExamFeedback, "Tối đa 10 lựa chọn cho mỗi câu.", "alert-error");
+          return;
+        }
+        workingOptions.push({
+          key: String.fromCharCode(97 + workingOptions.length),
+          text: ""
+        });
+        renderRows();
+      },
+      getData: function () {
+        return {
+          options: workingOptions.map(function (o, i) {
+            return { key: String.fromCharCode(97 + i), text: o.text };
+          }),
+          correctKey: selectedOptionObj ? selectedOptionObj.key : null
+        };
+      }
+    };
+  }
+
+  function openNewQuestionDraft() {
+    els.editNewQuestionBox.innerHTML = "";
+    els.editNewQuestionBox.classList.remove("hidden");
+
+    var card = document.createElement("article");
+    card.className = "question-card";
+    card.style.borderColor = "var(--primary)";
+
+    var header = document.createElement("div");
+    header.className = "question-header";
+    var numSpan = document.createElement("span");
+    numSpan.className = "question-number";
+    numSpan.textContent = "Thêm câu hỏi mới";
+    header.appendChild(numSpan);
+    card.appendChild(header);
+
+    var textInput = document.createElement("textarea");
+    textInput.className = "textarea-small";
+    textInput.rows = 2;
+    textInput.placeholder = "Nhập nội dung câu hỏi mới...";
+    textInput.style.marginBottom = "10px";
+    card.appendChild(textInput);
+
+    var optionsContainer = document.createElement("div");
+    card.appendChild(optionsContainer);
+
+    var editor = createEditableOptionsEditor(
+      optionsContainer,
+      "edit_correct_new",
+      [
+        { key: "a", text: "" },
+        { key: "b", text: "" },
+        { key: "c", text: "" },
+        { key: "d", text: "" }
+      ],
+      null
+    );
+
+    var actions = document.createElement("div");
+    actions.className = "edit-question-actions";
+
+    var addOptBtn = document.createElement("button");
+    addOptBtn.type = "button";
+    addOptBtn.className = "btn btn-secondary btn-sm";
+    addOptBtn.textContent = "+ Thêm đáp án";
+    addOptBtn.addEventListener("click", function () {
+      editor.addOption();
+    });
+
+    var cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "btn btn-secondary btn-sm";
+    cancelBtn.textContent = "Huỷ";
+    cancelBtn.addEventListener("click", function () {
+      els.editNewQuestionBox.classList.add("hidden");
+      els.editNewQuestionBox.innerHTML = "";
+    });
+
+    var saveNewBtn = document.createElement("button");
+    saveNewBtn.type = "button";
+    saveNewBtn.className = "btn btn-primary btn-sm";
+    saveNewBtn.textContent = "Lưu câu mới";
+    saveNewBtn.addEventListener("click", function () {
+      var data = editor.getData();
+      try {
+        global.QuizStorage.addQuestionToExam(state.editingExamId, {
+          text: textInput.value,
+          options: data.options,
+          correctKey: data.correctKey
+        });
+        els.editNewQuestionBox.classList.add("hidden");
+        els.editNewQuestionBox.innerHTML = "";
+        populateFolders();
+        renderEditExamQuestions();
+        showBanner(
+          els.editExamFeedback,
+          "Đã thêm câu hỏi mới vào bài (đã xoá điểm lần làm gần nhất).",
+          "alert-success"
+        );
+      } catch (err) {
+        showBanner(els.editExamFeedback, err.message, "alert-error");
+      }
+    });
+
+    actions.appendChild(addOptBtn);
+    actions.appendChild(cancelBtn);
+    actions.appendChild(saveNewBtn);
+    card.appendChild(actions);
+
+    els.editNewQuestionBox.appendChild(card);
+    textInput.focus();
   }
 
   function renderEditExamQuestions() {
@@ -1738,7 +1943,7 @@
     if (exam.questions.length === 0) {
       var emptyCard = document.createElement("div");
       emptyCard.className = "card";
-      emptyCard.textContent = "Bài này chưa có câu hỏi nào.";
+      emptyCard.textContent = 'Bài này chưa có câu hỏi nào. Bấm "+ Thêm câu hỏi mới" ở trên để thêm.';
       els.editQuestionsList.appendChild(emptyCard);
       return;
     }
@@ -1763,61 +1968,39 @@
         textInput.style.marginBottom = "10px";
         card.appendChild(textInput);
 
-        var optInputs = [];
-        for (var j = 0; j < q.options.length; j++) {
-          (function (opt) {
-            var optRow = document.createElement("div");
-            optRow.className = "edit-option-row";
+        var optionsContainer = document.createElement("div");
+        card.appendChild(optionsContainer);
 
-            var radio = document.createElement("input");
-            radio.type = "radio";
-            radio.name = "edit_correct_" + idx;
-            radio.value = opt.key;
-            radio.checked = q.correctKey === opt.key;
-            radio.title = "Chọn làm đáp án đúng";
-
-            var keySpan = document.createElement("span");
-            keySpan.className = "option-key";
-            keySpan.textContent = opt.key + ".";
-
-            var input = document.createElement("input");
-            input.type = "text";
-            input.className = "form-control";
-            input.value = opt.text;
-
-            optInputs.push({ key: opt.key, radio: radio, input: input });
-            optRow.appendChild(radio);
-            optRow.appendChild(keySpan);
-            optRow.appendChild(input);
-            card.appendChild(optRow);
-          })(q.options[j]);
-        }
+        var editor = createEditableOptionsEditor(
+          optionsContainer,
+          "edit_correct_" + idx,
+          q.options,
+          q.correctKey
+        );
 
         var actions = document.createElement("div");
         actions.className = "edit-question-actions";
+
+        var addOptBtn = document.createElement("button");
+        addOptBtn.type = "button";
+        addOptBtn.className = "btn btn-secondary btn-sm";
+        addOptBtn.textContent = "+ Thêm đáp án";
+        addOptBtn.addEventListener("click", function () {
+          editor.addOption();
+        });
 
         var saveQBtn = document.createElement("button");
         saveQBtn.type = "button";
         saveQBtn.className = "btn btn-primary btn-sm";
         saveQBtn.textContent = "Lưu câu này";
         saveQBtn.addEventListener("click", function () {
-          var nextOptions = [];
-          var nextCorrect = null;
-          for (var k = 0; k < optInputs.length; k++) {
-            nextOptions.push({
-              key: optInputs[k].key,
-              text: optInputs[k].input.value
-            });
-            if (optInputs[k].radio.checked) {
-              nextCorrect = optInputs[k].key;
-            }
-          }
+          var data = editor.getData();
           try {
             global.QuizStorage.updateExamQuestion(exam.id, idx, {
               id: q.id,
               text: textInput.value,
-              options: nextOptions,
-              correctKey: nextCorrect
+              options: data.options,
+              correctKey: data.correctKey
             });
             showBanner(
               els.editExamFeedback,
@@ -1837,6 +2020,7 @@
           if (!global.confirm("Xoá Câu " + (idx + 1) + " khỏi bài?")) return;
           try {
             global.QuizStorage.deleteExamQuestion(exam.id, idx);
+            populateFolders();
             renderEditExamQuestions();
             showBanner(
               els.editExamFeedback,
@@ -1848,6 +2032,7 @@
           }
         });
 
+        actions.appendChild(addOptBtn);
         actions.appendChild(delQBtn);
         actions.appendChild(saveQBtn);
         card.appendChild(actions);
