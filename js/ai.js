@@ -155,7 +155,7 @@
     return typeof text === "string" ? text : null;
   }
 
-  async function callGeminiBatch(batchItems, apiKey, model, allowRetry429, onApiCall) {
+  async function callGeminiBatch(batchItems, apiKey, model, allowRetryTransient, onApiCall) {
     var url = buildEndpointUrl(model);
 
     var payload = {
@@ -201,13 +201,25 @@
 
     if (response.status === 429) {
       notifyApiCall(onApiCall, { tokens: 0, is429: true });
-      if (allowRetry429) {
+      if (allowRetryTransient) {
         await delay(RETRY_DELAY_MS);
         return callGeminiBatch(batchItems, apiKey, model, false, onApiCall);
       }
       return {
         ok: false,
         error: "Hết hạn mức (quota) hoặc gửi quá nhiều yêu cầu (HTTP 429). Vui lòng thử lại sau."
+      };
+    }
+
+    if (response.status === 503) {
+      notifyApiCall(onApiCall, { tokens: 0, is429: false });
+      if (allowRetryTransient) {
+        await delay(RETRY_DELAY_MS);
+        return callGeminiBatch(batchItems, apiKey, model, false, onApiCall);
+      }
+      return {
+        ok: false,
+        error: "Máy chủ Gemini đang quá tải (HTTP 503). Vui lòng thử lại sau ít phút."
       };
     }
 
@@ -263,8 +275,18 @@
     var allMap = {};
     var allFailed = [];
 
-    if (list.length === 0) {
-      return { map: allMap, failed: allFailed };
+    var unsolvedItems = [];
+    for (var idx = 0; idx < list.length; idx++) {
+      if (!list[idx] || !list[idx].correctKey) {
+        unsolvedItems.push({
+          n: idx + 1,
+          question: list[idx]
+        });
+      }
+    }
+
+    if (unsolvedItems.length === 0) {
+      return { map: allMap, failed: allFailed, solvedTargetCount: 0 };
     }
 
     var apiKey = settings && typeof settings.apiKey === "string" ? settings.apiKey.trim() : "";
@@ -274,25 +296,18 @@
         : DEFAULT_GEMINI_MODEL;
 
     if (!apiKey) {
-      for (var i = 0; i < list.length; i++) {
+      for (var i = 0; i < unsolvedItems.length; i++) {
         allFailed.push({
-          n: i + 1,
+          n: unsolvedItems[i].n,
           reason: "Thiếu API key. Vui lòng nhập API key trong Cài đặt."
         });
       }
-      return { map: allMap, failed: allFailed };
+      return { map: allMap, failed: allFailed, solvedTargetCount: unsolvedItems.length };
     }
 
     var batches = [];
-    for (var start = 0; start < list.length; start += BATCH_SIZE) {
-      var batch = [];
-      for (var offset = 0; offset < BATCH_SIZE && start + offset < list.length; offset++) {
-        batch.push({
-          n: start + offset + 1,
-          question: list[start + offset]
-        });
-      }
-      batches.push(batch);
+    for (var start = 0; start < unsolvedItems.length; start += BATCH_SIZE) {
+      batches.push(unsolvedItems.slice(start, start + BATCH_SIZE));
     }
 
     for (var b = 0; b < batches.length; b++) {
@@ -329,7 +344,8 @@
 
     return {
       map: allMap,
-      failed: allFailed
+      failed: allFailed,
+      solvedTargetCount: unsolvedItems.length
     };
   }
 

@@ -11,16 +11,22 @@
   }
 
   var LMS_BOUNDARY_JUNK_RE = /^Câu\s+hỏi\s+\d+\s*:?\s*$/i;
+  var LMS_FEEDBACK_HEADER_RE = /^(?:Phản\s+hồi|Feedback)\s*:?\s*$/i;
   var LMS_JUNK_PATTERNS = [
     /^Chưa\s+trả\s+lời\s*$/i,
     /^Đạt\s+điểm\s+[\d.,]+\s+trên\s+[\d.,]+\s*$/i,
     /^Đặt\s+cờ\s*$/i,
-    /^Chọn\s+một\s*:?\s*$/i
+    /^Chọn\s+một(?:\s+câu\s+trả\s+lời)?\s*:?\s*$/i,
+    /^Select\s+one\s*:?\s*$/i,
+    /^(?:Your\s+answer\s+is\s+(?:correct|incorrect)\.?|Câu\s+trả\s+lời\s+của\s+bạn\s+(?:đúng|sai)\.?)$/i,
+    /^(?:Xóa\s+lựa\s+chọn\s+của\s+tôi|Clear\s+my\s+choice)\s*$/i
   ];
 
+  var TRAILING_LMS_PROMPT_RE = /\s*(?:Chọn\s+một\s+câu\s+trả\s+lời|Chọn\s+một\s*:|Select\s+one\s*:)\s*$/i;
   var QUESTION_START_RE = /^(?:Câu|Question)\s+\d+(?:\s*[:.)\-]\s*|\s+|$)/i;
   var OPTION_RE = /^\s*([a-e])\s*[.)]\s*(.*)$/i;
-  var ANSWER_LINE_RE = /^(?:Đáp\s+án(?:\s+đúng(?:\s+là)?)?|Answer)\s*[:\-]\s*([a-e])\b/i;
+  var ANSWER_LINE_RE = /^(?:The\s+correct\s+answer\s+is|Correct\s+answer|Đáp\s+án(?:\s+đúng(?:\s+là)?)?|Câu\s+trả\s+lời\s+đúng(?:\s+là)?|Answer)\s*[:\-]\s*(.*)$/i;
+  var SINGLE_LETTER_RE = /^([a-e])[.)]?$/i;
 
   function isLmsJunk(trimmedLine) {
     for (var i = 0; i < LMS_JUNK_PATTERNS.length; i++) {
@@ -31,11 +37,25 @@
     return false;
   }
 
+  function normalizeForMatch(str) {
+    return String(str || "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function stripTrailingPunct(str) {
+    return str.replace(/[.;,]+$/, "").trim();
+  }
+
   function createEmptyBlock() {
     return {
       stemLines: [],
       options: [],
-      correctKey: null
+      correctKey: null,
+      correctAnswerTextLines: [],
+      inFeedbackSection: false,
+      inAnswerSection: false
     };
   }
 
@@ -70,6 +90,27 @@
       if (!hasKey) correctKey = null;
     }
 
+    if (!correctKey && block.correctAnswerTextLines.length > 0) {
+      var targetNorm = normalizeForMatch(block.correctAnswerTextLines.join(" "));
+      if (targetNorm) {
+        for (var i = 0; i < options.length; i++) {
+          if (normalizeForMatch(options[i].text) === targetNorm) {
+            correctKey = options[i].key;
+            break;
+          }
+        }
+        if (!correctKey) {
+          var targetStripped = stripTrailingPunct(targetNorm);
+          for (var j = 0; j < options.length; j++) {
+            if (stripTrailingPunct(normalizeForMatch(options[j].text)) === targetStripped) {
+              correctKey = options[j].key;
+              break;
+            }
+          }
+        }
+      }
+    }
+
     questions.push({
       id: makeId(),
       text: stemText,
@@ -98,6 +139,7 @@
 
       if (trimmed === "") {
         sawBlankLine = true;
+        currentBlock.inAnswerSection = false;
         continue;
       }
 
@@ -110,13 +152,30 @@
         continue;
       }
 
+      if (LMS_FEEDBACK_HEADER_RE.test(trimmed)) {
+        if (hasBlockContent(currentBlock)) {
+          currentBlock.inFeedbackSection = true;
+        }
+        sawBlankLine = false;
+        continue;
+      }
+
       if (isLmsJunk(trimmed)) {
         continue;
       }
 
       var answerMatch = trimmed.match(ANSWER_LINE_RE);
       if (answerMatch) {
-        currentBlock.correctKey = answerMatch[1].toLowerCase();
+        var ansRaw = (answerMatch[1] || "").trim();
+        var letterMatch = ansRaw.match(SINGLE_LETTER_RE);
+        if (letterMatch) {
+          currentBlock.correctKey = letterMatch[1].toLowerCase();
+          currentBlock.inAnswerSection = false;
+        } else {
+          currentBlock.correctAnswerTextLines = ansRaw ? [ansRaw] : [];
+          currentBlock.inAnswerSection = true;
+        }
+        currentBlock.inFeedbackSection = true;
         sawBlankLine = false;
         continue;
       }
@@ -129,7 +188,10 @@
           finalizeBlock(currentBlock, questions, warnings);
           currentBlock = createEmptyBlock();
         }
-        var strippedStem = trimmed.replace(QUESTION_START_RE, "").trim();
+        var strippedStem = trimmed
+          .replace(QUESTION_START_RE, "")
+          .replace(TRAILING_LMS_PROMPT_RE, "")
+          .trim();
         if (strippedStem) {
           currentBlock.stemLines.push(strippedStem);
         }
@@ -143,7 +205,18 @@
       }
       sawBlankLine = false;
 
+      if (currentBlock.inAnswerSection && !optionMatch) {
+        currentBlock.correctAnswerTextLines.push(trimmed);
+        continue;
+      }
+
+      if (currentBlock.inFeedbackSection && !optionMatch) {
+        continue;
+      }
+
       if (optionMatch) {
+        currentBlock.inFeedbackSection = false;
+        currentBlock.inAnswerSection = false;
         var optKey = optionMatch[1].toLowerCase();
         var optText = (optionMatch[2] || "").trim();
         var optObj = {
@@ -158,7 +231,10 @@
         var lastOpt = currentBlock.options[currentBlock.options.length - 1];
         lastOpt.lines.push(trimmed);
       } else {
-        currentBlock.stemLines.push(trimmed);
+        var cleanStemLine = trimmed.replace(TRAILING_LMS_PROMPT_RE, "").trim();
+        if (cleanStemLine) {
+          currentBlock.stemLines.push(cleanStemLine);
+        }
       }
     }
 

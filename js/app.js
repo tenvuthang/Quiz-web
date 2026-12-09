@@ -64,6 +64,7 @@
     els.editQuestionsList = byId("edit-questions-list");
 
     els.backupScreen = byId("backup-screen");
+    els.backupIncompleteWarning = byId("backup-incomplete-warning");
     els.exportBackupBtn = byId("export-backup-btn");
     els.importBackupFile = byId("import-backup-file");
     els.importModeMerge = byId("import-mode-merge");
@@ -256,7 +257,19 @@
 
     renderPreview();
     resetAnswersModal();
-    openModal(els.answersModal);
+
+    var allAlreadySolved = state.questions.every(function (q) {
+      return Boolean(q.correctKey);
+    });
+    if (allAlreadySolved) {
+      els.saveBanner.textContent =
+        "Đã tự động nhận diện đáp án cho toàn bộ " +
+        state.questions.length +
+        " câu hỏi. Hãy kiểm tra và bấm Lưu.";
+      els.saveBanner.classList.remove("hidden");
+    } else {
+      openModal(els.answersModal);
+    }
   }
 
   function renderWarnings() {
@@ -280,14 +293,25 @@
     els.warningsBox.classList.remove("hidden");
   }
 
+  function countMissingAnswers(exam) {
+    var qs = exam && Array.isArray(exam.questions) ? exam.questions : [];
+    var missing = 0;
+    for (var i = 0; i < qs.length; i++) {
+      if (!qs[i].correctKey) missing++;
+    }
+    return missing;
+  }
+
   function updateAnswerSummaryControls() {
     var total = state.questions.length;
     var answered = 0;
     for (var i = 0; i < total; i++) {
       if (state.questions[i].correctKey) answered++;
     }
-    els.answeredCounter.textContent = "Đã chọn: " + answered + "/" + total;
-    els.saveBtn.disabled = total === 0 || answered < total || state.savedSuccessfully;
+    var missing = total - answered;
+    els.answeredCounter.textContent =
+      "Đã chọn: " + answered + "/" + total + (missing > 0 ? " (thiếu " + missing + ")" : "");
+    els.saveBtn.disabled = total === 0 || state.savedSuccessfully;
     els.saveBtn.textContent = state.savedSuccessfully ? "Đã lưu" : "Lưu";
   }
 
@@ -389,19 +413,23 @@
   }
 
   function handleSaveExam() {
+    if (state.questions.length === 0) return;
+
+    var missingInBatch = 0;
     for (var i = 0; i < state.questions.length; i++) {
-      if (!state.questions[i].correctKey) return;
+      if (!state.questions[i].correctKey) missingInBatch++;
     }
 
     try {
       var result;
+      var msg = "";
       if (state.target.mode === "new") {
         result = global.QuizStorage.saveNewExam(
           state.target.folderId,
           state.target.title,
           state.questions
         );
-        els.saveBanner.textContent =
+        msg =
           'Đã lưu bài "' +
           result.exam.title +
           '" thành công (' +
@@ -409,7 +437,7 @@
           " câu).";
       } else {
         result = global.QuizStorage.addQuestionsToExam(state.target.examId, state.questions);
-        var msg =
+        msg =
           'Đã lưu vào bài "' +
           result.exam.title +
           '" (tổng ' +
@@ -421,9 +449,19 @@
           msg += ", đã bỏ qua " + result.skippedCount + " câu trùng";
         }
         msg += ").";
-        els.saveBanner.textContent = msg;
       }
 
+      var totalMissingInExam = countMissingAnswers(result.exam);
+      if (totalMissingInExam > 0) {
+        msg +=
+          " Lưu ý: còn " +
+          totalMissingInExam +
+          " câu thiếu đáp án — đã lưu vào thư mục nhưng chưa thể tiến hành thi.";
+      } else if (missingInBatch > 0) {
+        msg += " (Đợt này có " + missingInBatch + " câu chưa có đáp án).";
+      }
+
+      els.saveBanner.textContent = msg;
       state.savedSuccessfully = true;
       els.saveBanner.classList.remove("hidden");
       populateExistingExams();
@@ -496,13 +534,27 @@
   }
 
   async function handleSolveWithAI() {
+    var unsolvedCount = 0;
+    for (var u = 0; u < state.questions.length; u++) {
+      if (!state.questions[u].correctKey) unsolvedCount++;
+    }
+    if (unsolvedCount === 0) {
+      els.aiResult.innerHTML = "";
+      var doneMsg = document.createElement("div");
+      doneMsg.className = "ai-result-summary";
+      doneMsg.textContent = "Tất cả câu hỏi đã có đáp án, không cần gọi AI.";
+      els.aiResult.appendChild(doneMsg);
+      els.aiResult.classList.remove("hidden");
+      return;
+    }
+
     var settings = global.QuizStorage.getSettings();
     if (!settings.apiKey || !settings.apiKey.trim()) {
       openSettingsModal("Vui lòng nhập Gemini API key trước khi dùng AI.");
       return;
     }
 
-    var batchesNeeded = Math.ceil(state.questions.length / global.QuizAI.BATCH_SIZE);
+    var batchesNeeded = Math.ceil(unsolvedCount / global.QuizAI.BATCH_SIZE);
     var quota = global.QuizStorage.getQuota(settings.resetTimezone);
 
     if (quota.exhausted) {
@@ -525,7 +577,7 @@
     }
 
     els.solveAiBtn.disabled = true;
-    els.aiProgress.textContent = "Đang chuẩn bị gửi câu hỏi...";
+    els.aiProgress.textContent = "Đang chuẩn bị gửi " + unsolvedCount + " câu chưa có đáp án...";
     els.aiProgress.classList.remove("hidden");
     els.aiResult.classList.add("hidden");
     els.aiResult.innerHTML = "";
@@ -558,18 +610,36 @@
       updateAnswerSummaryControls();
 
       els.aiProgress.classList.add("hidden");
-      renderAiResult(receivedCount, state.questions.length, res.failed);
+      renderAiResult(receivedCount, res.solvedTargetCount, state.questions.length, res.failed);
     } finally {
       els.solveAiBtn.disabled = false;
     }
   }
 
-  function renderAiResult(receivedCount, totalCount, failedList) {
+  function renderAiResult(receivedCount, targetCount, totalCount, failedList) {
     els.aiResult.innerHTML = "";
+
+    var totalAnswered = 0;
+    for (var i = 0; i < state.questions.length; i++) {
+      if (state.questions[i].correctKey) totalAnswered++;
+    }
 
     var summary = document.createElement("div");
     summary.className = "ai-result-summary";
-    summary.textContent = "Đã nhận " + receivedCount + "/" + totalCount + " đáp án";
+    if (targetCount < totalCount) {
+      summary.textContent =
+        "Đã nhận mới " +
+        receivedCount +
+        "/" +
+        targetCount +
+        " đáp án (Tổng đã có: " +
+        totalAnswered +
+        "/" +
+        totalCount +
+        ")";
+    } else {
+      summary.textContent = "Đã nhận " + receivedCount + "/" + totalCount + " đáp án";
+    }
     els.aiResult.appendChild(summary);
 
     if (failedList && failedList.length > 0) {
@@ -832,6 +902,7 @@
           showScreen(els.manageScreen, "manage");
         } else if (targetNav === "backup") {
           els.backupFeedback.classList.add("hidden");
+          renderBackupWarnings();
           showScreen(els.backupScreen, "backup");
         }
       });
@@ -1019,21 +1090,42 @@
             countSpan.textContent = exam.questions.length + " câu";
             metaDiv.appendChild(countSpan);
 
-            var latest = global.QuizStorage.getLatestResult(exam.id);
-            if (latest) {
-              var scorePill = document.createElement("span");
-              scorePill.className = "exam-score-pill";
-              scorePill.textContent = "Điểm gần nhất: " + latest.score.toFixed(2) + "/10";
-              metaDiv.appendChild(scorePill);
+            var missingCount = countMissingAnswers(exam);
+            if (missingCount > 0) {
+              var missPill = document.createElement("span");
+              missPill.className = "badge-unanswered";
+              missPill.textContent = "Thiếu " + missingCount + " đáp án · Chưa thể thi";
+              metaDiv.appendChild(missPill);
             } else {
-              var newSpan = document.createElement("span");
-              newSpan.textContent = "Chưa làm";
-              metaDiv.appendChild(newSpan);
+              var latest = global.QuizStorage.getLatestResult(exam.id);
+              if (latest) {
+                var scorePill = document.createElement("span");
+                scorePill.className = "exam-score-pill";
+                scorePill.textContent = "Điểm gần nhất: " + latest.score.toFixed(2) + "/10";
+                metaDiv.appendChild(scorePill);
+              } else {
+                var newSpan = document.createElement("span");
+                newSpan.textContent = "Chưa làm";
+                metaDiv.appendChild(newSpan);
+              }
             }
 
             btn.appendChild(titleSpan);
             btn.appendChild(metaDiv);
             btn.addEventListener("click", function () {
+              if (missingCount > 0) {
+                var openEdit = global.confirm(
+                  'Bài "' +
+                    exam.title +
+                    '" còn ' +
+                    missingCount +
+                    ' câu chưa có đáp án nên chưa thể tiến hành thi.\n\nBạn có muốn mở "Sửa câu hỏi" để bổ sung đáp án ngay không?'
+                );
+                if (openEdit) {
+                  openEditExamScreen(exam.id);
+                }
+                return;
+              }
               startQuiz(exam.id);
             });
             listDiv.appendChild(btn);
@@ -1060,6 +1152,18 @@
   function startQuiz(examId) {
     var exam = global.QuizStorage.getExamById(examId);
     if (!exam) return;
+
+    var missingCount = countMissingAnswers(exam);
+    if (missingCount > 0) {
+      global.alert(
+        'Bài "' +
+          exam.title +
+          '" còn ' +
+          missingCount +
+          " câu chưa có đáp án nên chưa thể tiến hành thi."
+      );
+      return;
+    }
 
     state.activeExam = exam;
     state.quizAnswers = {};
@@ -1752,6 +1856,49 @@
     }
   }
 
+  function renderBackupWarnings() {
+    var exams = global.QuizStorage.getExams();
+    var incomplete = [];
+    for (var i = 0; i < exams.length; i++) {
+      var missing = countMissingAnswers(exams[i]);
+      if (missing > 0) {
+        incomplete.push({
+          title: exams[i].title,
+          missing: missing,
+          total: exams[i].questions.length
+        });
+      }
+    }
+
+    els.backupIncompleteWarning.innerHTML = "";
+    if (incomplete.length === 0) {
+      els.backupIncompleteWarning.classList.add("hidden");
+      return;
+    }
+
+    var heading = document.createElement("strong");
+    heading.textContent =
+      "Cảnh báo: Có " +
+      incomplete.length +
+      " bài đang thiếu đáp án và chưa thể tiến hành thi:";
+    els.backupIncompleteWarning.appendChild(heading);
+
+    var ul = document.createElement("ul");
+    for (var j = 0; j < incomplete.length; j++) {
+      var li = document.createElement("li");
+      li.textContent =
+        incomplete[j].title +
+        " (thiếu " +
+        incomplete[j].missing +
+        "/" +
+        incomplete[j].total +
+        " đáp án)";
+      ul.appendChild(li);
+    }
+    els.backupIncompleteWarning.appendChild(ul);
+    els.backupIncompleteWarning.classList.remove("hidden");
+  }
+
   function handleExportBackup() {
     var data = global.QuizStorage.exportBackupData();
     var jsonStr = JSON.stringify(data, null, 2);
@@ -1801,6 +1948,7 @@
         var res = global.QuizStorage.importBackupData(parsed, mode);
         populateFolders();
         renderHomeScreen();
+        renderBackupWarnings();
         els.importBackupFile.value = "";
         var msg =
           mode === "overwrite"
