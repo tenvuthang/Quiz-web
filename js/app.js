@@ -59,6 +59,7 @@
 
     els.editExamScreen = byId("edit-exam-screen");
     els.editBackManageBtn = byId("edit-back-manage-btn");
+    els.editCheckJunkBtn = byId("edit-check-junk-btn");
     els.addNewQuestionBtn = byId("add-new-question-btn");
     els.editExamTitle = byId("edit-exam-title");
     els.editExamFeedback = byId("edit-exam-feedback");
@@ -915,6 +916,12 @@
       renderManageScreen();
       showScreen(els.manageScreen, "manage");
     });
+    els.editCheckJunkBtn.addEventListener("click", function () {
+      if (!state.editingExamId) return;
+      handleQuickCleanExamJunk(state.editingExamId, els.editExamFeedback, function () {
+        renderEditExamQuestions();
+      });
+    });
     els.addNewQuestionBtn.addEventListener("click", openNewQuestionDraft);
     els.exportBackupBtn.addEventListener("click", handleExportBackup);
     els.importBackupBtn.addEventListener("click", handleImportBackup);
@@ -1589,6 +1596,17 @@
               });
               actions.appendChild(editQBtn);
 
+              var checkJunkBtn = document.createElement("button");
+              checkJunkBtn.type = "button";
+              checkJunkBtn.className = "btn btn-secondary btn-sm";
+              checkJunkBtn.textContent = "Check chữ thừa";
+              checkJunkBtn.addEventListener("click", function () {
+                handleQuickCleanExamJunk(exam.id, els.manageFeedback, function () {
+                  renderManageScreen();
+                });
+              });
+              actions.appendChild(checkJunkBtn);
+
               var renameExBtn = document.createElement("button");
               renameExBtn.type = "button";
               renameExBtn.className = "btn btn-secondary btn-sm";
@@ -1717,6 +1735,56 @@
 
         els.manageFoldersList.appendChild(section);
       })(folders[i]);
+    }
+  }
+
+  function handleQuickCleanExamJunk(examId, feedbackEl, onCleaned) {
+    var exam = global.QuizStorage.getExamById(examId);
+    if (!exam) return;
+
+    var scan = global.QuizParser.findLmsJunkInExam(exam);
+    if (scan.findings.length === 0) {
+      showBanner(
+        feedbackEl,
+        'Bài "' + exam.title + '" sạch, không phát hiện chữ thừa LMS.',
+        "alert-success"
+      );
+      return;
+    }
+
+    var previewLines = [];
+    var limit = Math.min(5, scan.findings.length);
+    for (var i = 0; i < limit; i++) {
+      var f = scan.findings[i];
+      previewLines.push(
+        "- Câu " + f.questionNumber + " (" + f.fieldLabel + "): " + f.removedParts.join(" | ")
+      );
+    }
+    if (scan.findings.length > limit) {
+      previewLines.push("... và " + (scan.findings.length - limit) + " vị trí khác.");
+    }
+
+    var ok = global.confirm(
+      'Phát hiện chữ thừa LMS ở ' +
+        scan.findings.length +
+        ' vị trí trong bài "' +
+        exam.title +
+        '":\n\n' +
+        previewLines.join("\n") +
+        "\n\nBạn có muốn xoá nhanh toàn bộ chữ thừa này không?"
+    );
+    if (!ok) return;
+
+    try {
+      global.QuizStorage.replaceExamQuestionsText(exam.id, scan.cleanedQuestions);
+      if (typeof onCleaned === "function") onCleaned();
+      showBanner(
+        feedbackEl,
+        'Đã xoá nhanh chữ thừa LMS ở ' + scan.findings.length + ' vị trí trong bài "' + exam.title + '".',
+        "alert-success"
+      );
+    } catch (err) {
+      showBanner(feedbackEl, err.message, "alert-error");
     }
   }
 
